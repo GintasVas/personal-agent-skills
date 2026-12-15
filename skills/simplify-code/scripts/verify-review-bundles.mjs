@@ -1,0 +1,1 @@
+../../../scripts/review/verify-review-bundles.mjs

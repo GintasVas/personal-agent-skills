@@ -1,0 +1,1 @@
+../../../scripts/review/hosts/cursor-desktop.md
