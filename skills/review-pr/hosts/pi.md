@@ -1,1 +1,1 @@
-../../../scripts/review/hosts/pi.md
+../../shared/review-automation/hosts/pi.md

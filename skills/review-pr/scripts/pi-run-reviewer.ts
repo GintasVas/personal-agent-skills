@@ -1,0 +1,1 @@
+../../shared/review-automation/scripts/pi-run-reviewer.ts

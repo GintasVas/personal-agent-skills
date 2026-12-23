@@ -1,1 +1,1 @@
-../../../scripts/review/hosts/cursor-cli.md
+../../shared/review-automation/hosts/cursor-cli.md

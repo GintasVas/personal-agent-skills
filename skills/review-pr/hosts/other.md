@@ -1,1 +1,1 @@
-../../../scripts/review/hosts/other.md
+../../shared/review-automation/hosts/other.md

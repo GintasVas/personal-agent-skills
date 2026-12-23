@@ -1,0 +1,1 @@
+../../shared/review-automation/scripts/post-inline-pr-comments.ts

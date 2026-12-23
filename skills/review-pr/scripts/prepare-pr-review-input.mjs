@@ -1,1 +1,0 @@
-../../../scripts/review/prepare-pr-review-input.mjs

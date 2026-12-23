@@ -1,0 +1,1 @@
+../../shared/review-automation/scripts/verify-review-bundles.ts

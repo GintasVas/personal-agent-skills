@@ -1,0 +1,1 @@
+../shared/review-automation/local-checks.md

@@ -1,1 +1,0 @@
-../../../scripts/review/cursor-run-reviewer.mjs

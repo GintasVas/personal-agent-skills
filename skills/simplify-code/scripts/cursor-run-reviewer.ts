@@ -1,0 +1,1 @@
+../../shared/review-automation/scripts/cursor-run-reviewer.ts

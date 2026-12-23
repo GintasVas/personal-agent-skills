@@ -1,0 +1,1 @@
+../../shared/review-automation/scripts/prepare-pr-review-input.ts

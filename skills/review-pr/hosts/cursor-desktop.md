@@ -1,1 +1,1 @@
-../../../scripts/review/hosts/cursor-desktop.md
+../../shared/review-automation/hosts/cursor-desktop.md

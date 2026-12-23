@@ -1,1 +1,0 @@
-../../../scripts/review/cleanup-review-input.mjs

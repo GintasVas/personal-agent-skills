@@ -1,1 +1,1 @@
-../../../scripts/review/hosts/codex.md
+../../shared/review-automation/hosts/codex.md

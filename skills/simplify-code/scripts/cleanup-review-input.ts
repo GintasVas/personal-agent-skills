@@ -1,0 +1,1 @@
+../../shared/review-automation/scripts/cleanup-review-input.ts

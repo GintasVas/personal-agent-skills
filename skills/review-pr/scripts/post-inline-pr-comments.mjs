@@ -1,1 +1,0 @@
-../../../scripts/review/post-inline-pr-comments.mjs

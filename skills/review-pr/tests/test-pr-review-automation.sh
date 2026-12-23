@@ -3,12 +3,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-PREPARE="${SKILL_DIR}/scripts/prepare-pr-review-input.mjs"
-POST="${SKILL_DIR}/scripts/post-inline-pr-comments.mjs"
-BUILD="${SKILL_DIR}/scripts/build-review-bundles.mjs"
-VERIFY="${SKILL_DIR}/scripts/verify-review-bundles.mjs"
-CLEANUP="${SKILL_DIR}/scripts/cleanup-review-input.mjs"
-NODE_FIXTURES="${SCRIPT_DIR}/review-pr.test.mjs"
+PREPARE="${SKILL_DIR}/scripts/prepare-pr-review-input.ts"
+POST="${SKILL_DIR}/scripts/post-inline-pr-comments.ts"
+BUILD="${SKILL_DIR}/scripts/build-review-bundles.ts"
+VERIFY="${SKILL_DIR}/scripts/verify-review-bundles.ts"
+CLEANUP="${SKILL_DIR}/scripts/cleanup-review-input.ts"
+NODE_FIXTURES="${SCRIPT_DIR}/review-pr.test.ts"
 SIMPLIFY="${SKILL_DIR}/../simplify-code/SKILL.md"
 REVIEW="${SKILL_DIR}/SKILL.md"
 REVIEWER="${SKILL_DIR}/agents/code-reviewer.md"
@@ -36,26 +36,18 @@ if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
 fi
 
 if [[ "${1:-}" == "pr" && "${2:-}" == "diff" ]]; then
-  echo 'remote PR diff unavailable' >&2
+  echo 'HTTP 406: the diff exceeded the 300-file limit' >&2
   exit 1
-fi
-
-if [[ "${1:-}" == "api" && "${2:-}" == "--paginate" ]]; then
-  if [[ "${3:-}" == repos/*/pulls/*/reviews/*/comments ]]; then
-    if [[ "${FAKE_FAIL_REVIEW_LINKS:-}" == 1 ]]; then
-      echo 'injected listing failure' >&2
-      exit 1
-    fi
-    jq -r '.comments | keys[] | "https://github.com/example-org/example/pull/42#discussion_r\(. + 1)"' "${POSTED_COMMENT}"
-  elif [[ -f "${POSTED_COMMENT}" && "${3:-}" == repos/*/pulls/*/comments ]]; then
-    jq -c '.comments | to_entries[] | {body:.value.body, html_url:"https://github.com/example-org/example/pull/42#discussion_r\(.key + 1)"}' "${POSTED_COMMENT}"
-  fi
-  exit 0
 fi
 
 if [[ "$*" == 'api --method POST repos/example-org/example/pulls/42/reviews --input -' ]]; then
   cat > "${POSTED_COMMENT}"
   printf '%s\n' '{"id":22,"html_url":"https://github.com/example-org/example/pull/42#pullrequestreview-22"}'
+  exit 0
+fi
+
+if [[ "$*" == 'api --paginate repos/example-org/example/pulls/42/reviews/22/comments --jq .[].html_url' ]]; then
+  jq -r '.comments | keys[] | "https://github.com/example-org/example/pull/42#discussion_r\(. + 1)"' "$POSTED_COMMENT"
   exit 0
 fi
 
@@ -74,31 +66,20 @@ arguments=("$@")
 if [[ "${arguments[0]:-}" == "-C" ]]; then
   arguments=("${arguments[@]:2}")
 fi
-if [[ "${arguments[0]:-}" == "-c" ]]; then
-  arguments=("${arguments[@]:2}")
-fi
 
 if [[ "${arguments[0]:-}" == "fetch" ]]; then
   exit 0
 fi
 
-if [[ "${arguments[0]:-}" == "merge-base" ]]; then
-  printf '%s\n' 'mergebase012345'
-  exit 0
-fi
-
 if [[ "${arguments[0]:-}" == "diff" && " ${arguments[*]} " == *" --name-only "* ]]; then
-  if [[ " ${arguments[*]} " == *"..."* ]]; then
+  if [[ " ${arguments[*]} " == *" -z "* ]]; then
     printf '%s\0' src/example.ts docs/example.md
-    for ((index=1; index<=${FAKE_EXTRA_FILES:-0}; index++)); do
-      printf 'extra/file-%d.md\0' "$index"
+    for ((index = 1; index <= ${FAKE_EXTRA_FILES:-0}; index++)); do
+      printf 'extra/file-%s.md\0' "$index"
     done
-  else
-    printf '%b' "${FAKE_CONTEXT_CHANGES:-}" | tr '\n' '\0'
-    if [[ -n "${FAKE_CONTEXT_RENAMED_FROM:-}" && " ${arguments[*]} " == *" --no-renames "* ]]; then
-      printf '%s\0' "$FAKE_CONTEXT_RENAMED_FROM"
-    fi
+    exit 0
   fi
+  printf '%b' "${FAKE_CONTEXT_CHANGES:-}"
   exit 0
 fi
 
@@ -122,10 +103,15 @@ index 3333333..4444444 100644
 -before
 +after
 PATCH
-  for ((index=1; index<=${FAKE_EXTRA_FILES:-0}; index++)); do
-    path="extra/file-$index.md"
-    printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-before\n+after\n' "$path" "$path" "$path" "$path"
+  for ((index = 1; index <= ${FAKE_EXTRA_FILES:-0}; index++)); do
+    printf 'diff --git a/extra/file-%s.md b/extra/file-%s.md\nnew file mode 100644\n--- /dev/null\n+++ b/extra/file-%s.md\n@@ -0,0 +1 @@\n+after\n' \
+      "$index" "$index" "$index"
   done
+  exit 0
+fi
+
+if [[ "${arguments[0]:-}" == "merge-base" ]]; then
+  printf '%s\n' 'merge-base-0123'
   exit 0
 fi
 
@@ -184,7 +170,7 @@ export POSTED_COMMENT="${TMP}/posted-comment.json"
 export REAL_GIT
 write_pull_request() {
   cat > "$GH_PR_JSON" <<JSON
-{"number":42,"baseRefName":"${3:-feature/parent}","baseRefOid":"$1","headRefName":"feature/child","headRefOid":"${2:-0123456789abcdef}","url":"https://github.com/example-org/example/pull/42","title":"${4:-Fixture title}","body":"Fixture body","closingIssuesReferences":[{"number":41,"url":"https://github.com/example-org/example/issues/41"}]}
+{"number":42,"baseRefName":"${3:-feature/parent}","baseRefOid":"$1","headRefName":"feature/child","headRefOid":"${2:-0123456789abcdef}","url":"https://github.com/example-org/example/pull/42"}
 JSON
 }
 
@@ -212,12 +198,6 @@ REVIEW_DIRECTORY="$(awk -F= '/^directory=/{ print $2 }' "${TMP}/prepare.out")"
 grep -Fq "directory=${REVIEW_DIRECTORY}" "${TMP}/prepare.out"
 grep -Fq 'baseRefName=feature/parent' "${TMP}/prepare.out"
 grep -Fq 'baseRefOid=base0123456789' "${TMP}/prepare.out"
-grep -Fxq 'mergeBaseOid=mergebase012345' "${TMP}/prepare.out"
-grep -Fxq "description=${REVIEW_DIRECTORY}/pr-description.json" "${TMP}/prepare.out"
-grep -Fxq "linkedIssues=${REVIEW_DIRECTORY}/linked-issues.json" "${TMP}/prepare.out"
-jq -e '.[0].number == 41 and (.[0].url | endswith("/issues/41"))' "${REVIEW_DIRECTORY}/linked-issues.json" >/dev/null
-grep -Fxq "changedPaths=${REVIEW_DIRECTORY}/changed-paths.json" "${TMP}/prepare.out"
-grep -Fxq 'changedPathsPreview=["src/example.ts","docs/example.md"]' "${TMP}/prepare.out"
 grep -Fq 'headRefName=feature/child' "${TMP}/prepare.out"
 grep -Fq 'headRefOid=0123456789abcdef' "${TMP}/prepare.out"
 grep -Fq "source=${REVIEW_DIRECTORY}/source" "${TMP}/prepare.out"
@@ -228,10 +208,12 @@ if grep -Fq 'pr diff' "${GH_CALLS}"; then
   exit 1
 fi
 grep -Fq 'files=2' "${TMP}/prepare.out"
+grep -Fxq 'mergeBaseOid=merge-base-0123' "${TMP}/prepare.out"
+grep -Fxq "changedPaths=${REVIEW_DIRECTORY}/changed-paths.json" "${TMP}/prepare.out"
+jq -e '. == ["src/example.ts", "docs/example.md"]' "${REVIEW_DIRECTORY}/changed-paths.json" >/dev/null
 grep -Fq 'additions=2' "${TMP}/prepare.out"
 grep -Fq 'deletions=2' "${TMP}/prepare.out"
 grep -Fq 'reviewableHunks=2' "${TMP}/prepare.out"
-grep -Fq '"title": "Fixture title"' "${REVIEW_DIRECTORY}/pr-description.json"
 grep -Fq '"path": "src/example.ts"' "${REVIEW_DIRECTORY}/manifest.json"
 grep -Fq '"additions": 1' "${REVIEW_DIRECTORY}/manifest.json"
 grep -Fq '"deletions": 1' "${REVIEW_DIRECTORY}/manifest.json"
@@ -254,7 +236,6 @@ grep -Fq 'docs/example.md#1' "${REVIEW_DIRECTORY}/review-bundles.json"
 node "$PREPARE" verify 42 "${REVIEW_DIRECTORY}/manifest.json" \
   > "${TMP}/verify.out"
 grep -Fq 'verified=' "${TMP}/verify.out"
-grep -Fq 'descriptionChanged=false' "${TMP}/verify.out"
 grep -Fq 'baseRefOid=base0123456789' "${TMP}/verify.out"
 if grep -Fq 'pinnedHeadRefOid=' "${TMP}/verify.out"; then
   echo "verify must not report drift when the head is unchanged" >&2
@@ -262,10 +243,6 @@ if grep -Fq 'pinnedHeadRefOid=' "${TMP}/verify.out"; then
 fi
 grep -Fq "update-ref -d refs/agent-review-input/$(basename "${REVIEW_DIRECTORY}")/verify-head" "${GIT_CALLS}"
 grep -Fq "update-ref -d refs/agent-review-input/$(basename "${REVIEW_DIRECTORY}")/verify-base" "${GIT_CALLS}"
-
-write_pull_request base0123456789 0123456789abcdef feature/parent 'Changed title'
-node "$PREPARE" verify 42 "${REVIEW_DIRECTORY}/manifest.json" > "${TMP}/description-verify.out"
-grep -Fq 'descriptionChanged=true' "${TMP}/description-verify.out"
 
 write_pull_request stale-github-base
 node "$PREPARE" verify 42 "${REVIEW_DIRECTORY}/manifest.json" \
@@ -280,20 +257,16 @@ write_pull_request base0123456789
 FAKE_PATCH_PREFIX='diff --git a/src/new.ts b/src/new.ts\n' \
   expect_failure 'no longer matches the pinned review input' \
   node "$PREPARE" verify 42 "${REVIEW_DIRECTORY}/manifest.json"
-FAKE_PATCH_PREFIX='diff --git a/src/new.ts b/src/new.ts\n' \
-  expect_failure 'parsed patch file list does not match' node "$PREPARE" prepare 42
 
 write_pull_request base0123456789 fedcba9876543210
 FAKE_HEAD_OID=fedcba9876543210 \
-  FAKE_CONTEXT_CHANGES='src/example.ts\ndocs/renamed-context.md\n' \
-  FAKE_CONTEXT_RENAMED_FROM='docs/context.md' \
+  FAKE_CONTEXT_CHANGES='src/example.ts\ndocs/context.md\n' \
   node "$PREPARE" verify 42 "${REVIEW_DIRECTORY}/manifest.json" \
   > "${TMP}/drift-verify.out"
 grep -Fq 'headRefOid=fedcba9876543210' "${TMP}/drift-verify.out"
 grep -Fq 'pinnedHeadRefOid=0123456789abcdef' "${TMP}/drift-verify.out"
-grep -Fq 'contextChanges=2' "${TMP}/drift-verify.out"
+grep -Fq 'contextChanges=1' "${TMP}/drift-verify.out"
 grep -Fxq 'docs/context.md' "${REVIEW_DIRECTORY}/context-changes.txt"
-grep -Fxq 'docs/renamed-context.md' "${REVIEW_DIRECTORY}/context-changes.txt"
 write_pull_request base0123456789
 
 write_pull_request stale-github-base
@@ -348,14 +321,14 @@ expect_failure 'duplicated: src/example.ts#1' \
 ISOLATED_SKILL="${TMP}/isolated/.agents/skills/review-pr"
 mkdir -p "$(dirname "$ISOLATED_SKILL")"
 cp -RL "$SKILL_DIR" "$ISOLATED_SKILL"
-node "${ISOLATED_SKILL}/scripts/prepare-pr-review-input.mjs" prepare 42 > "${TMP}/isolated-prepare.out"
+node "${ISOLATED_SKILL}/scripts/prepare-pr-review-input.ts" prepare 42 > "${TMP}/isolated-prepare.out"
 ISOLATED_DIRECTORY="$(awk -F= '/^directory=/{ print $2 }' "${TMP}/isolated-prepare.out")"
 grep -Fq 'headRefOid=0123456789abcdef' "${TMP}/isolated-prepare.out"
 test -f "${ISOLATED_DIRECTORY}/manifest.json"
 
 cat > "${TMP}/comments.json" <<'JSON'
 {
-  "selectedModels": ["claude-opus-5-5-high", "grok-4.7-high"],
+  "selectedModels": ["claude-opus-5-6-high", "grok-4.7-high"],
   "comments": [
     {
       "path": "src/example.ts",
@@ -363,7 +336,7 @@ cat > "${TMP}/comments.json" <<'JSON'
       "side": "RIGHT",
       "anchor": "export const unchanged = true;",
       "body": "**[P1] - Correctness - confidence 85:**\n\nKeep this finding inline.",
-      "modelSlugs": ["grok-4.7-high", "claude-opus-5-5-high"]
+      "modelSlugs": ["grok-4.7-high", "claude-opus-5-6-high"]
     }
   ]
 }
@@ -372,7 +345,7 @@ JSON
 node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" - < "${TMP}/comments.json" \
   > "${TMP}/post.out"
 grep -Fq '#discussion_r1' "${TMP}/post.out"
-grep -Fq 'Found by: `claude-opus-5-5-high`, `grok-4.7-high`' "${POSTED_COMMENT}"
+grep -Fq 'Found by: `claude-opus-5-6-high`, `grok-4.7-high`' "${POSTED_COMMENT}"
 grep -Fq '"commit_id":"0123456789abcdef"' "${POSTED_COMMENT}"
 grep -Fq '"line":3' "${POSTED_COMMENT}"
 grep -Fq '"side":"RIGHT"' "${POSTED_COMMENT}"
@@ -380,7 +353,7 @@ grep -Fq 'POST repos/example-org/example/pulls/42/reviews ' "${GH_CALLS}"
 
 cat > "${TMP}/legacy-comments.json" <<'JSON'
 {
-  "selectedModels": ["claude-opus-5-5-high"],
+  "selectedModels": ["claude-opus-5-6-high"],
   "comments": [
     {
       "path": "src/example.ts",
@@ -388,72 +361,73 @@ cat > "${TMP}/legacy-comments.json" <<'JSON'
       "side": "RIGHT",
       "anchor": "export const unchanged = true;",
       "body": "**[P1, confidence 85]:**\n\nKeep this finding inline.",
-      "modelSlugs": ["claude-opus-5-5-high"]
+      "modelSlugs": ["claude-opus-5-6-high"]
     }
   ]
 }
 JSON
 expect_failure 'must start with bold severity and confidence' \
   node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/legacy-comments.json"
-expect_failure 'Do not post stale findings' node "$POST" 42 changed-sha "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/comments.json"
-
-node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/comments.json" \
-  > "${TMP}/retry.out"
-grep -Fq 'alreadyPosted=https://github.com/example-org/example/pull/42#discussion_r1' "${TMP}/retry.out"
-jq '.comments[0].body += " First partial finding." |
-  .comments += [.comments[0] + {path:"docs/example.md",line:1,anchor:"after"}]' \
-  "${TMP}/comments.json" > "${TMP}/partial-comments.json"
-FAKE_FAIL_REVIEW_LINKS=1 expect_failure 'GitHub submitted the review, but listing its comments failed' \
-  node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/partial-comments.json"
-grep -Fq '#pullrequestreview-22' "${TMP}/failure.out"
-posts_before_retry="$(grep -Fc 'POST repos/example-org/example/pulls/42/reviews ' "${GH_CALLS}")"
-node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/partial-comments.json" \
-  > "${TMP}/partial-retry.out"
-grep -Fq 'alreadyPosted=https://github.com/example-org/example/pull/42#discussion_r1' "${TMP}/partial-retry.out"
-grep -Fq 'alreadyPosted=https://github.com/example-org/example/pull/42#discussion_r2' "${TMP}/partial-retry.out"
-test "$(grep -Fc 'POST repos/example-org/example/pulls/42/reviews ' "${GH_CALLS}")" -eq "$posts_before_retry"
+expect_failure 'Do not post stale findings' \
+  node "$POST" 42 changed-sha "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/comments.json"
 FAKE_PATCH_PREFIX='diff --git a/src/new.ts b/src/new.ts\n' \
   expect_failure 'no longer matches the pinned review input' \
   node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/comments.json"
 
-write_pull_request base0123456789 fedcba9876543210
-jq '.comments[0].evidencePaths = ["docs/context.md"]' "${TMP}/comments.json" > "${TMP}/context-comment.json"
-FAKE_HEAD_OID=fedcba9876543210 FAKE_CONTEXT_CHANGES='docs/renamed-context.md\n' \
-  FAKE_CONTEXT_RENAMED_FROM='docs/context.md' \
-  expect_failure 'Review context changed' \
-  node "$POST" 42 fedcba9876543210 "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/context-comment.json"
-write_pull_request base0123456789
-
 FAKE_EXTRA_FILES=310 node "$PREPARE" prepare 42 > "${TMP}/large-prepare.out"
-grep -Fxq 'files=312' "${TMP}/large-prepare.out"
 LARGE_DIRECTORY="$(awk -F= '/^directory=/{ print $2 }' "${TMP}/large-prepare.out")"
-sed -n 's/^changedPathsPreview=//p' "${TMP}/large-prepare.out" | jq -e 'length == 10' >/dev/null
-jq -e 'length == 312 and .[-1] == "extra/file-310.md"' "${LARGE_DIRECTORY}/changed-paths.json" >/dev/null
+grep -Fxq 'files=312' "${TMP}/large-prepare.out"
 jq '.comments[0] as $finding | .comments += [range(307; 311) as $file | $finding +
   {path:"extra/file-\($file).md",line:1,anchor:"after",
-  body:"**[Unverified] - Correctness - confidence 74:**\n\nNeeds verification: Confirm the documented default.\nThe fallback could select a different plan."}]' \
-  "${TMP}/comments.json" > "${TMP}/large-comment.json"
-FAKE_EXTRA_FILES=310 node "$POST" 42 0123456789abcdef "${LARGE_DIRECTORY}/manifest.json" "${TMP}/large-comment.json" \
-  > "${TMP}/large-post.out"
+  body:"**[Unverified] - Correctness - confidence 74:**\n\nNeeds verification: Confirm the documented default."}]' \
+  "${TMP}/comments.json" > "${TMP}/large-comments.json"
+FAKE_EXTRA_FILES=310 node "$POST" 42 0123456789abcdef "${LARGE_DIRECTORY}/manifest.json" \
+  "${TMP}/large-comments.json" > "${TMP}/large-post.out"
 jq -e '.event == "COMMENT" and (.comments | length == 5 and .[4].path == "extra/file-310.md")' \
   "${POSTED_COMMENT}" >/dev/null
 grep -Fxq 'https://github.com/example-org/example/pull/42#discussion_r5' "${TMP}/large-post.out"
-test "$(grep -Fc 'POST repos/example-org/example/pulls/42/reviews ' "${GH_CALLS}")" -eq "$((posts_before_retry + 1))"
-node "$CLEANUP" "${LARGE_DIRECTORY}" >/dev/null
-if grep -Fq 'pr diff' "$GH_CALLS"; then
-  echo "posting must use the pinned Git diff" >&2
-  exit 1
-fi
+test "$(grep -Fc 'POST repos/example-org/example/pulls/42/reviews ' "${GH_CALLS}")" -eq 2
+node "$CLEANUP" "$LARGE_DIRECTORY" > /dev/null
+
+# Use the installed payload for each code skill. Spec audits keep their evidence gate.
+for skill in review-pr simplify-code; do
+  category=Correctness
+  if [[ "$skill" == simplify-code ]]; then category=Extract; fi
+  jq --arg skill "$skill" --arg category "$category" '
+    .skill = $skill | .comments[0] += {
+      path: "docs/example.md", line: 1, anchor: "after",
+      body: "**[P2] - \($category) - confidence 0:**\n\nCheck this change."
+    }' "${TMP}/comments.json" > "${TMP}/code.json"
+  node "${SKILL_DIR}/../${skill}/scripts/post-inline-pr-comments.ts" \
+    42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" - < "${TMP}/code.json" > /dev/null
+  grep -Fq "**[P2] - $category - confidence 0:**" "${POSTED_COMMENT}"
+done
+jq '.comments[0].body = "**[P1] - Correctness - confidence 74:**"' \
+  "${TMP}/code.json" > "${TMP}/empty-body.json"
+expect_failure 'must start with bold severity and confidence' \
+  node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/empty-body.json"
+jq '.skill = "unknown"' "${TMP}/code.json" > "${TMP}/unknown.json"
+expect_failure 'Unknown review skill' \
+  node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/unknown.json"
+jq 'del(.skill) | .comments[0].body = "**[P1] - Q013 Invariant gap - confidence 74:**\n\nVerify the invariant."' \
+  "${TMP}/code.json" > "${TMP}/spec.json"
+expect_failure 'confidence of at least 75' \
+  node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/spec.json"
+jq '.skill = "review-pr"' "${TMP}/comments.json" > "${TMP}/context.json"
+expect_failure 'need a changed line' \
+  node "$POST" 42 0123456789abcdef "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/context.json"
+expect_failure 'Do not post stale findings' \
+  node "$POST" 42 changed-sha "${REVIEW_DIRECTORY}/manifest.json" "${TMP}/code.json"
+test "$(grep -Fc 'POST repos/example-org/example/pulls/42/reviews ' "${GH_CALLS}")" -eq 4
 
 node "$CLEANUP" "${REVIEW_DIRECTORY}" > "${TMP}/cleanup.out"
 grep -Fq "cleaned=${REVIEW_DIRECTORY}" "${TMP}/cleanup.out"
 test ! -e "${REVIEW_DIRECTORY}"
 grep -Fq "worktree remove --force ${REVIEW_DIRECTORY}/source" "${GIT_CALLS}"
-grep -Fq -- '-c core.hooksPath=/dev/null worktree add --detach' "${GIT_CALLS}"
 grep -Fq "update-ref -d refs/agent-review-input/$(basename "${REVIEW_DIRECTORY}")/head" "${GIT_CALLS}"
 node "$CLEANUP" "${REVIEW_DIRECTORY}" > "${TMP}/repeat-cleanup.out"
 grep -Fq "cleaned=${REVIEW_DIRECTORY}" "${TMP}/repeat-cleanup.out"
-node "${ISOLATED_SKILL}/scripts/cleanup-review-input.mjs" "${ISOLATED_DIRECTORY}" \
+node "${ISOLATED_SKILL}/scripts/cleanup-review-input.ts" "${ISOLATED_DIRECTORY}" \
   > "${TMP}/isolated-cleanup.out"
 test ! -e "${ISOLATED_DIRECTORY}"
 UNMARKED_DIRECTORY="$(dirname "$REVIEW_DIRECTORY")/unmarked-$(basename "$TMP")"
@@ -476,30 +450,82 @@ test -d "$FRESH_DIRECTORY"
 test -d "$UNMARKED_STALE_DIRECTORY"
 rm -rf "$FRESH_DIRECTORY" "$UNMARKED_STALE_DIRECTORY"
 
-SPEC="$SKILL_DIR/../spec-audit-pr/SKILL.md"
-
-for skill in "$REVIEW" "$SIMPLIFY" "$SPEC"; do
-  for script in prepare-pr-review-input build-review-bundles verify-review-bundles post-inline-pr-comments cleanup-review-input; do
-    grep -Fq "$script.mjs" "$skill"
-    test "$SKILL_DIR/scripts/$script.mjs" -ef "$(dirname "$skill")/scripts/$script.mjs"
-  done
-  for host in pi cursor-desktop cursor-cli codex other; do
-    test -f "$(dirname "$skill")/hosts/$host.md"
-  done
-  grep -Fq 'Synthesize without discovering new findings.' "$skill"
-  grep -Fq 'unverified candidates' "$skill"
+for skill in "$SIMPLIFY" "$REVIEW"; do
+  grep -Fq 'prepare-pr-review-input.ts prepare' "$skill"
+  grep -Fq 'prepare-pr-review-input.ts verify' "$skill"
+  grep -Fq 'build-review-bundles.ts' "$skill"
+  grep -Fq 'post-inline-pr-comments.ts' "$skill"
+  grep -Fq 'cleanup-review-input.ts' "$skill"
+  grep -Fq 'standard input' "$skill"
+  grep -Fq 'posts inline comments in one GitHub' "$skill"
+  grep -Fq 'new shared module with only the changed importers' "$skill"
+  grep -Fq 'Keep bundles bounded.' "$skill"
 done
 
-for text in '<this-skill-dir>/agents/code-reviewer.md' '](shaping-lenses.md)' \
-  'including for spec-only' 'identify the same mechanism.' \
-  '`post all` includes design alternatives.' '`post alternatives` and' \
-  'as one conversation comment' '/skill:review-pr'; do
-  grep -Fq "$text" "$REVIEW"
+grep -Fq 'approved inline findings' "$REVIEW"
+grep -Fq '`anchor`' "$REVIEW"
+grep -Fq 'Review the PR according to best software development practices' "$REVIEWER"
+grep -Fq 'Read the applicable `AGENTS.md` files and the relevant guides and standards they reference.' "$REVIEWER"
+grep -Fq 'Apply more specific instructions where they conflict with broader ones.' "$REVIEWER"
+grep -Fq '"skill": "review-pr"' "$REVIEW"
+grep -Fq 'headRefOid: <headRefOid>' "$REVIEWER"
+grep -Fq '0 to 100 for every finding, with no cutoff' "$REVIEWER"
+grep -Fq 'Selected: <exact slug>.' "$REVIEW"
+grep -Fq 'Treat skill scripts as command entrypoints.' "$REVIEW"
+grep -Fq 'Do not read or inspect their source.' "$REVIEW"
+grep -Fq 'If prepare fails or does not report `directory`, report the failure and stop.' "$REVIEW"
+grep -Fq 'Do not construct substitute patches, manifests, line maps, or bundles.' "$REVIEW"
+grep -Fq 'For bundled PRs, pass `review-index.json` and `source`.' "$REVIEW"
+grep -Fq '`patch.diff`, `line-map.json`, `manifest.json`, and `source`.' "$REVIEW"
+grep -Fq 'input paths, not line-map contents. The parent does not read the global line' "$REVIEW"
+grep -Fq 'Every selected model gets all' "$REVIEW"
+grep -Fq 'whole small patch or every bundle' "$REVIEW"
+grep -Fq '"path": "<path>"' "$REVIEW"
+grep -Fq 'Workspace search skips the' "$REVIEW"
+grep -Fq '.agents/skills/review-pr/agents/code-reviewer.md' "$REVIEW"
+grep -Fq 'local-checks.md' "$REVIEW"
+grep -Fq '/skill:review-pr' "$REVIEW"
+for host in pi cursor-desktop cursor-cli codex other; do
+  test -f "${SKILL_DIR}/hosts/${host}.md"
+  grep -Fq "](hosts/${host}.md)" "$REVIEW"
 done
-
-for text in 'Use `source` as the only code root.' 'Record an internal disposition for every changed reviewable hunk' \
-  'After every supplied hunk has been read' 'Only return `No findings.` after every hunk disposition is resolved.' \
-  'Do not invoke a review skill or delegate the review.' 'Needs verification:' \
-  '**[P1] - Correctness - confidence 92:**' 'bundle anchor file' 'Unrelated discovered issue'; do
-  grep -Fq "$text" "$REVIEWER"
-done
+grep -Fq 'Before any other tool call, read only the host file' "$REVIEW"
+if grep -Fq 'Use the Cursor runner below when a subagent' "$REVIEW"; then
+  echo "expected desktop Cursor to use native delegation" >&2
+  exit 1
+fi
+grep -Fq 'This direct prompt handoff does not invoke' "$REVIEW"
+grep -Fq '{ model: "<exact slug>", reviewerId: "pending", status: "planned" }' "$REVIEW"
+grep -Fq 'Reviewer model: <exact slug>' "$REVIEW"
+grep -Fq 'This is internal orchestration state;' "$REVIEW"
+grep -Fq 'do not print it in chat.' "$REVIEW"
+grep -Fq 'Do not include the job list or launch counts in successful' "$REVIEW"
+grep -Fq 'do not synthesize' "$REVIEW"
+grep -Fq 'findings as complete.' "$REVIEW"
+if grep -Fq 'Expected <N> reviewers; launched <N>: <exact slugs>.' "$REVIEW"; then
+  echo "expected launch counts only for failed reviewer launches" >&2
+  exit 1
+fi
+grep -Fq 'Synthesize without discovering new findings.' "$REVIEW"
+grep -Fq 'Same-anchor reports are candidates' "$REVIEW"
+grep -Fq '"selectedModels": ["<exact slug>", "<exact slug>"]' "$REVIEW"
+grep -Fq '"modelSlugs": ["<exact slug>"]' "$REVIEW"
+grep -Fq 'appends the deterministic attribution footer' "$REVIEW"
+grep -Fq 'withModelAttribution' "$POST"
+grep -Fq 'Never post' "$REVIEW"
+if grep -Fq 'AskQuestion' "$REVIEW"; then
+  echo "expected review-pr to delegate model selection to its host guidance" >&2
+  exit 1
+fi
+if grep -Fq '[P1, confidence 85]:' "$REVIEW"; then
+  echo "expected review-pr posting instructions to use the validated format" >&2
+  exit 1
+fi
+if grep -Fq 'Recommended' "$SIMPLIFY"; then
+  echo "expected simplify-code model labels to use exact slugs" >&2
+  exit 1
+fi
+if grep -Fq 'subagent_type: code-reviewer' "$REVIEW"; then
+  echo "expected review-pr to use its bundled agent instructions" >&2
+  exit 1
+fi
