@@ -19,9 +19,10 @@ and share its authorization link. CLI login is separate from desktop login.
 
 Read the repo's `review-pr` and `simplify-code` skills and their Cursor CLI
 host guidance. Follow their preparation, trust, runner, verification, and
-posting steps. Launch all three model-pinned CLI workers in Ask mode, in parallel.
-The parent handles posting and fixes. Never bypass workspace trust with
-`--trust` or permissions with `--force`.
+posting steps. Launch all three model-pinned CLI workers in Ask mode, in parallel,
+through this skill's `scripts/cursor-run-reviewer.mjs`. It passes `--trust`
+automatically. Use it instead of a repository copy of the runner.
+The parent handles posting and fixes. Never bypass permissions with `--force`.
 
 Each round:
 

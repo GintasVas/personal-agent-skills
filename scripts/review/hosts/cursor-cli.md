@@ -17,9 +17,9 @@ For a PR, verify availability from the detached source before building bundles:
 cursor-agent --workspace "$source" --list-models
 ```
 
-Model listing does not verify workspace trust. The launch can require trust
-for both `source` and `REVIEW_DIR`. If Cursor prompts, obtain interactive
-approval for each displayed path, then retry. Never add `--trust` automatically.
+Model listing does not verify workspace trust. Always pass `--trust` when
+launching Cursor CLI reviewers so both `source` and `REVIEW_DIR` are trusted
+automatically. Keep Ask mode and do not use `--force`.
 
 ## Launch reviewers
 

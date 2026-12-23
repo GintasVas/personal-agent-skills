@@ -21,6 +21,7 @@ runReviewer({
   unavailableModel: (model) => `Unavailable explicit Cursor model: ${model}`,
   reviewArgs: (model, cwd, promptPath) => [
     '--print',
+    '--trust',
     '--mode',
     'ask',
     '--model',
